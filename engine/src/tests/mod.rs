@@ -10,6 +10,7 @@ mod events;
 mod food;
 mod ids;
 mod maps;
+mod powerplay;
 mod replay;
 mod rules;
 mod spec;

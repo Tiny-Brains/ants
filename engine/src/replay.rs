@@ -38,7 +38,13 @@ pub fn delta(m: &Match, turn: u16, moves: &[Vec<String>]) -> Value {
                 .unwrap_or_default()
         })
         .collect();
-    json!({ "t": turn, "a": acts })
+    let mut record = json!({ "t": turn, "a": acts });
+    if turn == 0
+        && let Some(exit) = m.powerplay_exit
+    {
+        record["powerplay_exit"] = json!(exit);
+    }
+    record
 }
 
 fn first_char(a: &str) -> char {
@@ -69,15 +75,17 @@ impl<'a> Tape<'a> {
         let mf = MapFile::from_json(map).map_err(|e| format!("{}: {}", e.code, e.message))?;
         let seed = payload.get("seed").and_then(Value::as_u64).unwrap_or(0);
         let max_turns = payload.get("max_turns").and_then(Value::as_u64).unwrap_or(1000) as u16;
-        let m = mf.build(seed, max_turns).map_err(|e| format!("{}: {}", e.code, e.message))?;
+        let mut m = mf.build(seed, max_turns).map_err(|e| format!("{}: {}", e.code, e.message))?;
+        let deltas = payload.get("deltas").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+        if let Some(exit) = deltas.first().and_then(|d| d.get("powerplay_exit")) {
+            let n = exit
+                .as_u64()
+                .filter(|n| (1..=u64::from(max_turns)).contains(n))
+                .ok_or("invalid powerplay exit")?;
+            m.powerplay_exit = Some(n as u16);
+        }
         let before = (0..m.players).map(|_| Bits::zeros(m.cells())).collect();
-        Ok(Tape {
-            m,
-            deltas: payload.get("deltas").and_then(Value::as_array).map_or(&[], Vec::as_slice),
-            at: 0,
-            before,
-            last: Events::default(),
-        })
+        Ok(Tape { m, deltas, at: 0, before, last: Events::default() })
     }
 
     /// Play forward until the match reaches `turn`.
