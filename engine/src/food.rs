@@ -9,8 +9,60 @@
 //!      is fed.
 //!   3. A queue. Food owed to an occupied square is not lost; it is placed when the square frees.
 
+use crate::Fault;
 use crate::grid::Rng;
 use crate::state::Match;
+use serde_json::Value;
+
+/// The admin selects the last active turn. Replays store the following turn
+/// (the first without spawning), so old tapes keep their original meaning.
+pub(crate) struct Powerplay {
+    first: u16,
+    last: u16,
+}
+
+impl Powerplay {
+    pub(crate) fn read(input: &Value, limit: u16) -> Result<Option<Self>, Fault> {
+        let Some(p) = input.get("powerplay").filter(|p| !p.is_null()) else {
+            return Ok(None);
+        };
+        let bad = |msg: &str| Fault::new("BAD_POWERPLAY", msg);
+        let object = p.as_object().ok_or_else(|| bad("powerplay must be an object"))?;
+        if object.keys().any(|k| !matches!(k.as_str(), "enabled" | "end_turn" | "end_randomness")) {
+            return Err(bad("powerplay accepts only enabled, end_turn, and end_randomness"));
+        }
+        if let Some(enabled) = p.get("enabled") {
+            match enabled.as_bool() {
+                Some(false) => return Ok(None),
+                Some(true) => {}
+                None => return Err(bad("powerplay.enabled must be a boolean")),
+            }
+        }
+        let number = |k: &str| {
+            p.get(k).and_then(Value::as_u64).and_then(|n| u16::try_from(n).ok()).ok_or_else(|| {
+                bad("powerplay end_turn and end_randomness must be 16-bit unsigned integers")
+            })
+        };
+        let base = number("end_turn")?;
+        let spread = number("end_randomness")?;
+        // Only the configured pair 0 + 0 means ordinary full-game spawning.
+        // Drawing turn 0 from a nonzero range still gives one spawn cycle.
+        if base == 0 && spread == 0 {
+            return Ok(None);
+        }
+        let last_turn = base
+            .checked_add(spread)
+            .filter(|&last| last < limit)
+            .ok_or_else(|| bad("powerplay end_turn + end_randomness must be below max_turns"))?;
+        Ok(Some(Self { first: base + 1, last: last_turn + 1 }))
+    }
+
+    pub(crate) fn exit(&self, seed: u64) -> u16 {
+        // Independent stream so the food rate and symmetric placements stay unchanged.
+        let mut rng = Rng(seed ^ 0x5057_5250_4C41_5931);
+        self.first + rng.below(u32::from(self.last - self.first) + 1) as u16
+    }
+}
 
 /// The hidden food rate's range, drawn per match exactly as the reference draws it
 /// (`ants.py:54-59`). The specification only says "each game has a hidden food rate", so the engine
@@ -111,6 +163,12 @@ pub fn shuffled(sets: &[u16], seed: u64, rotation: u16) -> Vec<u16> {
 
 /// One turn's food, at the hidden rate.
 pub fn spawn(m: &mut Match) {
+    // Called before the turn counter advances. Never place deferred food after exit.
+    if m.powerplay_exit.is_some_and(|exit| m.turn >= exit) {
+        m.pending_food.clear();
+        m.food_extra = 0;
+        return;
+    }
     if m.food_rate > 0 && m.food_turn > 0 {
         m.food_extra += m.food_rate as u32 * m.players as u32;
         let due = m.food_extra / m.food_turn as u32;

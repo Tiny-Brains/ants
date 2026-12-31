@@ -54,6 +54,13 @@ kind = "number"
 required = false
 template_at = true
 
+[[functions.input_fields]]
+name = "powerplay"
+description = "Last food turn from end_turn through end_turn + end_randomness inclusive. Two zeros or enabled=false keep normal spawning."
+kind = "object"
+required = false
+template_at = true
+
 [[functions]]
 name = "tb.ants.observe"
 description = "Every live seat's view of every live match; nothing for a match that has ended"

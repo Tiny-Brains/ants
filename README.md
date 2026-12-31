@@ -134,6 +134,39 @@ with a new engine digest:
    It is a real match captured from a running stack, and the book's `tutorials/build.sh` refuses it
    once it is stale.
 
+## Food powerplay
+
+The cartridge advertises `capabilities.powerplay = 1`. For a powerplay match,
+pass the season's `contract.powerplay` to `tb.ants.worldgen` alongside the
+existing map, seeds and turn limit. For example, this field allows food through a last
+turn chosen from 100 through 130, inclusive.
+
+```json
+{"powerplay": {"enabled": true, "end_turn": 100, "end_randomness": 30}}
+```
+
+The engine draws one last active turn per match from `end_turn` through
+`end_turn + end_randomness`, including both endpoints. A draw of 0 from
+0 + 100 allows spawning on turn 0 only. A positive base with zero
+randomness fixes the last active turn. The sum must be below `max_turns`
+because turns are zero-based.
+
+**Two configured zeros** (or `"enabled": false`) keep normal spawning
+throughout the game, just like an absent or null rule. There is no cutoff or
+replay exit in this case. Otherwise the replay exit equals the drawn last
+active turn plus one.
+
+The starting board is unchanged. An exit of N allows the ordinary food
+spawn step on turns 0 through N−1. A single step can yield no food at the
+normal fractional rate. From N onward no deferred or new food is placed.
+Existing food remains collectible and the hive can still produce ants.
+Victory conditions are unchanged.
+
+The exit is private match state and never appears in model observations.
+Keep the first replay delta intact, including its optional `powerplay_exit`.
+Replay decoding uses that value directly. Older tapes omit it and play with
+continuous food spawning. Use the same engine version throughout a wave.
+
 ## Boards
 
 This repository holds **five basic boards** under `maps/`, one per size class, and no others:

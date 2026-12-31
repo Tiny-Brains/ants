@@ -11,6 +11,7 @@
 fn main() {
     let m = serde_json::json!({
         "game": "ants", "version": "1.0.0", "abi": 1,
+        "capabilities": { "powerplay": 1 },
         "limits":  { "max_turns": tb_ants::MAX_TURNS, "turn_ms": 1000 },
         // One budget, and it prices marshalling. There is no compute cap: measurement showed one
         // shadowed by S below and by turn_ms above, and unable to catch the exploit it was meant

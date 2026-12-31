@@ -4,7 +4,7 @@
 //! one's input fields:
 //!
 //! ```text
-//! tb.ants.worldgen(seeds[], map | maps, players?, max_turns?)  → wave_state
+//! tb.ants.worldgen(seeds[], map | maps, players?, max_turns?, powerplay?)  → wave_state
 //! tb.ants.observe(wave_state, refs)       → [ { m, seat, ref, view } ]
 //! tb.ants.step(wave_state, actions)       → { wave_state, done[], ended[], replay_delta }
 //! tb.ants.finish(wave_state)              → [ { m, ranks, scores, reason, map } ]
@@ -99,7 +99,13 @@ fn f_worldgen(input: &Value) -> Result<Value, Fault> {
     if seeds.is_empty() {
         return Err(Fault::new("NO_SEEDS", "a wave of no matches has nothing to play"));
     }
-    let max_turns = input.get("max_turns").and_then(Value::as_u64).unwrap_or(1000) as u16;
+    let max_turns = match input.get("max_turns").filter(|n| !n.is_null()) {
+        None => MAX_TURNS,
+        Some(n) => n.as_u64().and_then(|n| u16::try_from(n).ok()).ok_or_else(|| {
+            Fault::new("BAD_MAX_TURNS", "max_turns must fit an unsigned 16-bit integer")
+        })?,
+    };
+    let powerplay = food::Powerplay::read(input, max_turns)?;
 
     // What board each match is played on, and it is REQUIRED: the component carries none (N28).
     //
@@ -126,7 +132,9 @@ fn f_worldgen(input: &Value) -> Result<Value, Fault> {
                 format!("map '{}' is played at {} seats, not {players}", mf.id, mf.players),
             ));
         }
-        matches.push(mf.build(seed, max_turns).map_err(|e| Fault::new(e.code, e.message))?);
+        let mut m = mf.build(seed, max_turns).map_err(|e| Fault::new(e.code, e.message))?;
+        m.powerplay_exit = powerplay.as_ref().map(|p| p.exit(seed));
+        matches.push(m);
     }
 
     let seats = matches[0].players;

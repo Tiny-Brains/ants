@@ -33,6 +33,8 @@ pub struct Match {
     pub seed: u64,
     pub turn: u16,
     pub max_turns: u16,
+    /// First turn with no new food. None preserves continuous spawning.
+    pub powerplay_exit: Option<u16>,
     pub players: u8,
     pub g: Geom,
     pub sym: Symmetry,
@@ -127,6 +129,7 @@ impl Match {
             seed,
             turn: 0,
             max_turns,
+            powerplay_exit: None,
             players,
             g,
             sym,

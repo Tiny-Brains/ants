@@ -14,7 +14,7 @@
 //!
 //! ```text
 //! wave    u16 matches, then each match in order
-//! match   u64 seed · u16 turn · u16 max_turns · u8 players · u8 done · u8 reason
+//! match   u64 seed · u16 turn · u16 max_turns · u16 powerplay_exit (0 if absent) · u8 players · u8 done · u8 reason
 //!         u8  rows · u8 cols · u8 sym_dr · u8 sym_dc   (the board's shift, `grid::Symmetry`)
 //!         u8  cutoff_bot · u16 cutoff_turns
 //!         u16 food_rate · u16 food_turn · u32 food_extra
@@ -76,6 +76,7 @@ pub fn pack(w: &Wave) -> String {
         o.u64(m.seed);
         o.u16(m.turn);
         o.u16(m.max_turns);
+        o.u16(m.powerplay_exit.unwrap_or(0));
         o.u8(m.players);
         o.u8(m.done as u8);
         o.u8(m.reason);
@@ -171,6 +172,11 @@ pub fn unpack(s: &str) -> Option<Wave> {
         let seed = r.u64()?;
         let turn = r.u16()?;
         let max_turns = r.u16()?;
+        let powerplay_exit = match r.u16()? {
+            0 => None,
+            n if n <= max_turns => Some(n),
+            _ => return None,
+        };
         let players = r.u8()?;
         let done = r.u8()? != 0;
         let reason = r.u8()?;
@@ -226,6 +232,7 @@ pub fn unpack(s: &str) -> Option<Wave> {
             seed,
             turn,
             max_turns,
+            powerplay_exit,
             players,
             g,
             sym,
