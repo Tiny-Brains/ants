@@ -151,9 +151,10 @@ The engine draws one last active turn per match from `end_turn` through
 randomness fixes the last active turn. The sum must be below `max_turns`
 because turns are zero-based.
 
-**Two configured zeros** keep normal spawning throughout the game, just
-like an absent or null rule. There is no cutoff or replay exit in this case.
-Otherwise the replay exit equals the drawn last active turn plus one.
+**Two configured zeros** (or `"enabled": false`) keep normal spawning
+throughout the game, just like an absent or null rule. There is no cutoff or
+replay exit in this case. Otherwise the replay exit equals the drawn last
+active turn plus one.
 
 The starting board is unchanged. An exit of N allows the ordinary food
 spawn step on turns 0 through N−1. A single step can yield no food at the

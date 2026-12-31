@@ -26,27 +26,34 @@ impl Powerplay {
         let Some(p) = input.get("powerplay").filter(|p| !p.is_null()) else {
             return Ok(None);
         };
-        let invalid =
-            || Fault::new("BAD_POWERPLAY", "expected a last food turn below max_turns, or 0 + 0");
-        let object = p.as_object().ok_or_else(invalid)?;
-        if object.keys().any(|k| !matches!(k.as_str(), "enabled" | "end_turn" | "end_randomness"))
-            || p.get("enabled").is_some_and(|v| v.as_bool() != Some(true))
-        {
-            return Err(invalid());
+        let bad = |msg: &str| Fault::new("BAD_POWERPLAY", msg);
+        let object = p.as_object().ok_or_else(|| bad("powerplay must be an object"))?;
+        if object.keys().any(|k| !matches!(k.as_str(), "enabled" | "end_turn" | "end_randomness")) {
+            return Err(bad("powerplay accepts only enabled, end_turn, and end_randomness"));
         }
-        let number =
-            |k: &str| p[k].as_u64().and_then(|n| u16::try_from(n).ok()).ok_or_else(invalid);
+        if let Some(enabled) = p.get("enabled") {
+            match enabled.as_bool() {
+                Some(false) => return Ok(None),
+                Some(true) => {}
+                None => return Err(bad("powerplay.enabled must be a boolean")),
+            }
+        }
+        let number = |k: &str| {
+            p.get(k).and_then(Value::as_u64).and_then(|n| u16::try_from(n).ok()).ok_or_else(|| {
+                bad("powerplay end_turn and end_randomness must be 16-bit unsigned integers")
+            })
+        };
         let base = number("end_turn")?;
         let spread = number("end_randomness")?;
-        let last_turn = base.checked_add(spread).ok_or_else(invalid)?;
-        if last_turn >= limit || limit > crate::MAX_TURNS {
-            return Err(invalid());
-        }
         // Only the configured pair 0 + 0 means ordinary full-game spawning.
         // Drawing turn 0 from a nonzero range still gives one spawn cycle.
-        if last_turn == 0 {
+        if base == 0 && spread == 0 {
             return Ok(None);
         }
+        let last_turn = base
+            .checked_add(spread)
+            .filter(|&last| last < limit)
+            .ok_or_else(|| bad("powerplay end_turn + end_randomness must be below max_turns"))?;
         Ok(Some(Self { first: base + 1, last: last_turn + 1 }))
     }
 

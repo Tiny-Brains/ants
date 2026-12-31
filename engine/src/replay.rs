@@ -77,7 +77,9 @@ impl<'a> Tape<'a> {
         let max_turns = payload.get("max_turns").and_then(Value::as_u64).unwrap_or(1000) as u16;
         let mut m = mf.build(seed, max_turns).map_err(|e| format!("{}: {}", e.code, e.message))?;
         let deltas = payload.get("deltas").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-        if let Some(exit) = deltas.first().and_then(|d| d.get("powerplay_exit")) {
+        if let Some(exit) =
+            deltas.first().and_then(|d| d.get("powerplay_exit")).filter(|v| !v.is_null())
+        {
             let n = exit
                 .as_u64()
                 .filter(|n| (1..=u64::from(max_turns)).contains(n))

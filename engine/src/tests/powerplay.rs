@@ -37,19 +37,70 @@ fn exit_follows_the_inclusive_last_food_turn() {
 #[test]
 fn malformed_or_out_of_bounds_ranges_are_refused() {
     for p in [
+        json!(true),
         json!({}),
         json!({"end_turn":0}),
-        json!({"end_turn":0,"end_randomness":0,"enabled":false}),
+        json!({"end_turn":0,"end_randomness":0,"enabled":"true"}),
+        json!({"end_turn":0,"end_randomness":0,"enabled":null}),
         json!({"end_turn":150,"end_randomness":0}),
         json!({"end_turn":149,"end_randomness":1}),
         json!({"end_turn":150,"end_randomness":2}),
         json!({"end_turn":1,"end_randomness":-1}),
         json!({"end_turn":65535,"end_randomness":2}),
-        json!({"end_turn":1,"end_randomness":0,"enabled":false}),
         json!({"end_turn":1,"end_randomness":0,"start_turn":1}),
     ] {
         assert_eq!(wave(&[1], p).unwrap_err().code, "BAD_POWERPLAY");
     }
+}
+
+#[test]
+fn disabled_flag_plays_exactly_like_a_legacy_match() {
+    let legacy = wave(&[7, 42], Value::Null).unwrap();
+    for rule in [
+        json!({"enabled":false}),
+        json!({"enabled":false,"end_turn":0,"end_randomness":0}),
+        json!({"enabled":false,"end_turn":10,"end_randomness":5}),
+    ] {
+        assert_eq!(wave(&[7, 42], rule).unwrap(), legacy);
+    }
+}
+
+#[test]
+fn two_configured_zeros_keep_parity_above_default_max_turns() {
+    let build = |powerplay: Value| {
+        invoke(
+            "tb.ants.worldgen",
+            json!({
+                "seeds": [7], "map": boards::json(boards::DUEL), "max_turns": 2000,
+                "powerplay": powerplay
+            }),
+        )
+        .unwrap()
+    };
+    let rule = json!({"enabled":true,"end_turn":0,"end_randomness":0});
+    assert_eq!(build(rule), build(Value::Null));
+}
+
+#[test]
+fn invalid_max_turns_is_refused() {
+    for bad in [json!(-1), json!("150"), json!(1.5), json!(65536)] {
+        let err = invoke(
+            "tb.ants.worldgen",
+            json!({"seeds": [1], "map": boards::json(boards::DUEL), "max_turns": bad}),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "BAD_MAX_TURNS");
+    }
+}
+
+#[test]
+fn codec_rejects_out_of_bounds_powerplay_exit() {
+    let w = wave(&[42], json!({"end_turn":2,"end_randomness":4})).unwrap();
+    let mut raw = crate::codec::b64_decode(w["wave_state"].as_str().unwrap()).unwrap();
+    // wave u16 (2) + seed u64 (8) + turn u16 (2) + max_turns u16 (2) = offset 14 for powerplay_exit
+    raw[14..16].copy_from_slice(&151u16.to_le_bytes());
+    let tampered = crate::codec::b64_encode(&raw);
+    assert!(unpack(&tampered).is_none());
 }
 
 #[test]
@@ -145,10 +196,18 @@ fn replay_preserves_the_exit_and_food_on_every_frame() {
     }
     let mut payload =
         json!({"seed":42,"map":boards::json(boards::DUEL),"max_turns":150,"deltas":deltas});
+    let ranged = crate::replay::decode_range(&payload, 1, expected.len() as u16).unwrap();
+    let frames = ranged["frames"].as_array().unwrap();
+    assert_eq!(frames.len(), expected.len());
     for (i, food) in expected.iter().enumerate() {
         let f = crate::replay::decode(&payload, (i + 1) as u16).unwrap();
         assert_eq!(f["food"], json!(food));
+        assert_eq!(frames[i]["food"], json!(food));
     }
     payload["deltas"][0]["powerplay_exit"] = json!(0);
     assert!(crate::replay::decode(&payload, 1).is_err());
+    payload["deltas"][0]["powerplay_exit"] = json!(151);
+    assert!(crate::replay::decode(&payload, 1).is_err());
+    payload["deltas"][0]["powerplay_exit"] = Value::Null;
+    assert!(crate::replay::decode(&payload, 1).is_ok());
 }
